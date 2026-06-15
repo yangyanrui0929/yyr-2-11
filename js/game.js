@@ -2,6 +2,9 @@
 class UndergroundRadioGame {
     constructor() {
         this.gameState = null;
+        this.selectedHostId = null;
+        this.commentFilterHost = 'all';
+        this.commentFilterType = 'all';
         this.init();
     }
 
@@ -42,16 +45,23 @@ class UndergroundRadioGame {
                 afternoon: null,
                 evening: null
             },
+            scheduleHosts: {
+                morning: null,
+                afternoon: null,
+                evening: null
+            },
             selectedBroadcast: null,
             currentQuestion: null,
             answeredQuestions: [],
             rumors: [],
             settlementHistory: [],
+            audienceComments: [],
             todayActions: {
                 broadcastDone: false,
                 qaDone: 0,
                 repairDone: [],
-                rumorSuppressDone: []
+                rumorSuppressDone: [],
+                hostRestDone: false
             },
             gameOver: false
         };
@@ -61,15 +71,33 @@ class UndergroundRadioGame {
         const survivors = [];
         const count = 4 + Math.floor(Math.random() * 3);
         const shuffledNames = [...GameData.survivorNames].sort(() => Math.random() - 0.5);
+        const shuffledTraits = [...GameData.hostPersonalityTraits].sort(() => Math.random() - 0.5);
         
         for (let i = 0; i < count; i++) {
+            const voiceStyle = GameData.voiceStyles[Math.floor(Math.random() * GameData.voiceStyles.length)];
+            const trait = shuffledTraits[i % shuffledTraits.length];
             survivors.push({
                 id: 'survivor_' + i,
                 name: shuffledNames[i],
                 skill: GameData.survivorSkills[Math.floor(Math.random() * GameData.survivorSkills.length)],
                 fatigue: Math.floor(Math.random() * 20),
                 health: 80 + Math.floor(Math.random() * 20),
-                task: null
+                task: null,
+                voiceStyle: voiceStyle,
+                credibility: 30 + Math.floor(Math.random() * 40),
+                stressResistance: 30 + Math.floor(Math.random() * 40),
+                mistakeRate: 5 + Math.floor(Math.random() * 15),
+                reputation: 0,
+                hostExperience: 0,
+                totalDaysHosted: 0,
+                fans: 10,
+                perfectStreak: 0,
+                emergencyCount: 0,
+                achievements: [],
+                personality: trait,
+                totalGoodShows: 0,
+                totalBadShows: 0,
+                bestReputation: 0
             });
         }
         return survivors;
@@ -105,9 +133,34 @@ class UndergroundRadioGame {
         if (saved) {
             try {
                 this.gameState = JSON.parse(saved);
-                this.showEvent('读取存档', '成功读取游戏存档！', []);
+                if (!this.gameState.todayActions.hostRestDone) {
+                    this.gameState.todayActions.hostRestDone = false;
+                }
+                this.gameState.survivors.forEach(s => {
+                    if (!s.voiceStyle) {
+                        s.voiceStyle = GameData.voiceStyles[Math.floor(Math.random() * GameData.voiceStyles.length)];
+                    }
+                    if (s.credibility === undefined) s.credibility = 30 + Math.floor(Math.random() * 40);
+                    if (s.stressResistance === undefined) s.stressResistance = 30 + Math.floor(Math.random() * 40);
+                    if (s.mistakeRate === undefined) s.mistakeRate = 5 + Math.floor(Math.random() * 15);
+                    if (s.reputation === undefined) s.reputation = 0;
+                    if (s.hostExperience === undefined) s.hostExperience = 0;
+                    if (s.totalDaysHosted === undefined) s.totalDaysHosted = 0;
+                    if (s.fans === undefined) s.fans = 10;
+                    if (s.perfectStreak === undefined) s.perfectStreak = 0;
+                    if (s.emergencyCount === undefined) s.emergencyCount = 0;
+                    if (!s.achievements) s.achievements = [];
+                    if (!s.personality) {
+                        s.personality = GameData.hostPersonalityTraits[Math.floor(Math.random() * GameData.hostPersonalityTraits.length)];
+                    }
+                    if (s.totalGoodShows === undefined) s.totalGoodShows = 0;
+                    if (s.totalBadShows === undefined) s.totalBadShows = 0;
+                    if (s.bestReputation === undefined) s.bestReputation = 0;
+                });
+                if (!this.gameState.audienceComments) this.gameState.audienceComments = [];
             } catch (e) {
                 this.gameState = this.getDefaultState();
+                this.generateDailyRumors();
             }
         } else {
             this.gameState = this.getDefaultState();
@@ -138,6 +191,36 @@ class UndergroundRadioGame {
         document.getElementById('doBroadcastBtn').addEventListener('click', () => this.doBroadcast());
         document.getElementById('doRepairBtn').addEventListener('click', () => this.doRepair());
         document.getElementById('suppressRumorBtn').addEventListener('click', () => this.suppressRumor());
+
+        ['morning', 'afternoon', 'evening'].forEach(slot => {
+            const hostSelect = document.getElementById(slot + 'Host');
+            if (hostSelect) {
+                hostSelect.addEventListener('change', (e) => this.selectHost(slot, e.target.value));
+            }
+
+            const quickSelect = document.getElementById('quickAssign' + slot.charAt(0).toUpperCase() + slot.slice(1));
+            if (quickSelect) {
+                quickSelect.addEventListener('change', (e) => {
+                    this.selectHost(slot, e.target.value);
+                    this.renderHostManagement();
+                });
+            }
+        });
+
+        const commentFilter = document.getElementById('commentFilter');
+        const commentTypeFilter = document.getElementById('commentTypeFilter');
+        if (commentFilter) {
+            commentFilter.addEventListener('change', (e) => {
+                this.commentFilterHost = e.target.value;
+                this.renderAudienceComments();
+            });
+        }
+        if (commentTypeFilter) {
+            commentTypeFilter.addEventListener('change', (e) => {
+                this.commentFilterType = e.target.value;
+                this.renderAudienceComments();
+            });
+        }
 
         ['power', 'noise', 'rumor', 'fatigue', 'morale'].forEach(stat => {
             const slider = document.getElementById(stat + 'ThresholdSlider');
@@ -175,6 +258,7 @@ class UndergroundRadioGame {
         this.renderRumors();
         this.renderSettlements();
         this.renderThresholds();
+        this.renderHostManagement();
     }
 
     renderStatus() {
@@ -232,11 +316,30 @@ class UndergroundRadioGame {
             if (survivor.fatigue >= 70) card.classList.add('exhausted');
             else if (survivor.fatigue >= 40) card.classList.add('tired');
 
+            const repLevel = this.getReputationLevel(survivor.reputation);
+            const isHosting = Object.values(this.gameState.scheduleHosts).includes(survivor.id);
+
             card.innerHTML = `
                 <div class="survivor-name">${survivor.name} <small style="color:#888">[${survivor.skill}]</small></div>
+                <div class="survivor-host-info">
+                    <span class="voice-tag">🎙️ ${survivor.voiceStyle.name}</span>
+                    ${isHosting ? '<span class="hosting-badge">📢 主持中</span>' : ''}
+                </div>
                 <div class="survivor-stats">
                     <span>❤️ ${survivor.health}%</span>
                     <span>😴 ${survivor.fatigue}%</span>
+                    <span>🤝 ${survivor.credibility}</span>
+                    <span>💪 ${survivor.stressResistance}</span>
+                </div>
+                <div class="survivor-reputation">
+                    <span class="rep-label">声誉</span>
+                    <div class="rep-bar"><div class="rep-fill" style="width:${Math.min(100, survivor.reputation)}%"></div></div>
+                    <span class="rep-value ${repLevel.cls}">${repLevel.name}</span>
+                </div>
+                <div class="survivor-fans">
+                    <span class="fans-label">粉丝</span>
+                    <span class="fans-count">❤️ ${survivor.fans}</span>
+                    <span class="streak-count">✨ ${survivor.perfectStreak}连胜</span>
                 </div>
                 ${survivor.task ? `<div class="survivor-task">${survivor.task}</div>` : ''}
             `;
@@ -275,18 +378,29 @@ class UndergroundRadioGame {
         ['morning', 'afternoon', 'evening'].forEach(slot => {
             const optionsContainer = document.getElementById(slot + 'Options');
             const slotDisplay = document.getElementById('slot' + slot.charAt(0).toUpperCase() + slot.slice(1));
+            const hostSelect = document.getElementById(slot + 'Host');
             
             optionsContainer.innerHTML = '';
             
+            const hostId = this.gameState.scheduleHosts[slot];
+            const host = this.gameState.survivors.find(s => s.id === hostId);
+
             GameData.programTypes.forEach(program => {
                 const btn = document.createElement('button');
                 btn.className = 'program-btn';
                 if (this.gameState.schedule[slot] === program.id) {
                     btn.classList.add('selected');
                 }
+
+                const influence = this.calculateHostInfluence(host, program.id);
                 
-                const effectsText = Object.entries(program.effects)
-                    .map(([k, v]) => `${this.getStatName(k)} ${v > 0 ? '+' : ''}${v}`)
+                let effectsText = Object.entries(program.effects)
+                    .map(([k, v]) => {
+                        let displayVal = v;
+                        if (host && k === 'morale') displayVal = Math.round(v * influence.moraleMod);
+                        else if (host && k === 'trust') displayVal = Math.round(v * influence.trustMod);
+                        return `${this.getStatName(k)} ${displayVal > 0 ? '+' : ''}${displayVal}`;
+                    })
                     .join(', ');
                 
                 btn.innerHTML = `
@@ -298,10 +412,25 @@ class UndergroundRadioGame {
                 optionsContainer.appendChild(btn);
             });
 
+            if (hostSelect) {
+                const currentHostId = this.gameState.scheduleHosts[slot];
+                hostSelect.innerHTML = '<option value="">-- 不指定主播 --</option>';
+                this.gameState.survivors.forEach(s => {
+                    const option = document.createElement('option');
+                    option.value = s.id;
+                    const fatigueWarning = s.fatigue >= 70 ? ' [疲劳!]' : s.fatigue >= 40 ? ' [疲倦]' : '';
+                    const repLevel = this.getReputationLevel(s.reputation);
+                    option.textContent = `${s.name} 🎙️${s.voiceStyle.name} ${repLevel.name}${fatigueWarning}`;
+                    if (s.id === currentHostId) option.selected = true;
+                    hostSelect.appendChild(option);
+                });
+            }
+
             const current = this.gameState.schedule[slot];
             if (current) {
                 const program = GameData.programTypes.find(p => p.id === current);
-                slotDisplay.textContent = program ? program.name : '未安排';
+                const hostLabel = host ? ` | 🎙️ ${host.name}` : '';
+                slotDisplay.textContent = program ? program.name + hostLabel : '未安排';
             } else {
                 slotDisplay.textContent = '未安排';
             }
@@ -490,6 +619,604 @@ class UndergroundRadioGame {
             parts: '🔧零件'
         };
         return names[stat] || stat;
+    }
+
+    selectHost(slot, survivorId) {
+        this.gameState.scheduleHosts[slot] = survivorId || null;
+        this.renderSchedule();
+        this.renderSurvivors();
+    }
+
+    getReputationLevel(reputation) {
+        if (reputation >= 95) return { name: '传奇主播', cls: 'rep-legendary' };
+        if (reputation >= 80) return { name: '知名主播', cls: 'rep-famous' };
+        if (reputation >= 60) return { name: '有声望', cls: 'rep-respected' };
+        if (reputation >= 40) return { name: '小有名气', cls: 'rep-known' };
+        if (reputation >= 20) return { name: '初露头角', cls: 'rep-emerging' };
+        return { name: '默默无闻', cls: 'rep-unknown' };
+    }
+
+    getReputationLevelInfo(reputation) {
+        const levels = GameData.reputationLevelInfo;
+        for (let i = levels.length - 1; i >= 0; i--) {
+            if (reputation >= levels[i].minRep) {
+                return levels[i];
+            }
+        }
+        return levels[0];
+    }
+
+    calculateFanGrowth(survivor, hadMistake, commentType) {
+        const factors = GameData.fanGrowthFactors;
+        let growth = factors.baseDailyGrowth;
+        growth += Math.floor(survivor.reputation * factors.reputationMultiplier);
+        growth += Math.floor(this.gameState.status.morale * factors.moraleMultiplier);
+
+        if (survivor.personality && survivor.personality.id === 'charismatic') {
+            growth = Math.floor(growth * 1.3);
+        }
+
+        if (commentType === 'good') {
+            growth += factors.goodCommentBonus;
+        } else if (commentType === 'bad') {
+            growth -= factors.badCommentPenalty;
+        } else if (commentType === 'breakdown') {
+            growth -= factors.breakdownPenalty;
+        }
+
+        const repLevel = this.getReputationLevelInfo(survivor.reputation);
+        const maxFans = repLevel.fanBase * 3;
+        const currentFans = survivor.fans;
+        const growthCap = Math.max(5, Math.floor((maxFans - currentFans) / 10));
+        growth = Math.min(growth, growthCap);
+
+        if (hadMistake) {
+            growth = Math.floor(growth * 0.5);
+        }
+
+        return Math.max(-20, growth);
+    }
+
+    checkAchievements(survivor) {
+        const newAchievements = [];
+        
+        GameData.hostAchievements.forEach(achievement => {
+            if (survivor.achievements.includes(achievement.id)) return;
+
+            let unlocked = false;
+            switch (achievement.condition.split(' ')[0]) {
+                case 'hostExperience':
+                    unlocked = survivor.hostExperience >= parseInt(achievement.condition.split('>= ')[1]);
+                    break;
+                case 'totalDaysHosted':
+                    unlocked = survivor.totalDaysHosted >= parseInt(achievement.condition.split('>= ')[1]);
+                    break;
+                case 'reputation':
+                    unlocked = survivor.reputation >= parseInt(achievement.condition.split('>= ')[1]);
+                    break;
+                case 'credibility':
+                    unlocked = survivor.credibility >= parseInt(achievement.condition.split('>= ')[1]);
+                    break;
+                case 'stressResistance':
+                    unlocked = survivor.stressResistance >= parseInt(achievement.condition.split('>= ')[1]);
+                    break;
+                case 'perfectStreak':
+                    unlocked = survivor.perfectStreak >= parseInt(achievement.condition.split('>= ')[1]);
+                    break;
+                case 'fans':
+                    unlocked = survivor.fans >= parseInt(achievement.condition.split('>= ')[1]);
+                    break;
+                case 'emergencyCount':
+                    unlocked = survivor.emergencyCount >= parseInt(achievement.condition.split('>= ')[1]);
+                    break;
+            }
+
+            if (unlocked) {
+                survivor.achievements.push(achievement.id);
+                newAchievements.push(achievement);
+                if (achievement.reward) {
+                    if (achievement.reward.reputation) {
+                        survivor.reputation = Math.min(100, survivor.reputation + achievement.reward.reputation);
+                    }
+                    if (achievement.reward.credibility) {
+                        survivor.credibility = Math.min(100, survivor.credibility + achievement.reward.credibility);
+                    }
+                    if (achievement.reward.stressResistance) {
+                        survivor.stressResistance = Math.min(100, survivor.stressResistance + achievement.reward.stressResistance);
+                    }
+                }
+            }
+        });
+
+        return newAchievements;
+    }
+
+    calculateHostInfluence(survivor, programId) {
+        if (!survivor) return { moraleMod: 1, trustMod: 1, mistakeChance: 0, fatigueAdded: 0 };
+
+        const fatiguePenalty = Math.max(0, (survivor.fatigue - 30) / 70);
+        let effectiveStress = survivor.stressResistance / 100;
+        let effectiveCredibility = survivor.credibility / 100;
+
+        const reputationBonus = survivor.reputation / 200;
+
+        let moraleMod = 1 + (effectiveCredibility * 0.3) + (survivor.voiceStyle.moraleBonus / 100) - (fatiguePenalty * 0.5) + reputationBonus;
+        let trustMod = 1 + (effectiveCredibility * 0.4) + (survivor.voiceStyle.trustBonus / 100) - (fatiguePenalty * 0.3) + reputationBonus * 0.8;
+
+        if (survivor.personality) {
+            switch (survivor.personality.id) {
+                case 'optimistic':
+                    moraleMod += 0.1;
+                    effectiveStress -= 0.05;
+                    break;
+                case 'serious':
+                    trustMod += 0.1;
+                    moraleMod -= 0.05;
+                    break;
+                case 'sensitive':
+                    if (programId === 'story') moraleMod += 0.15;
+                    break;
+                case 'resilient':
+                    break;
+                case 'charismatic':
+                    break;
+            }
+        }
+
+        if (programId && survivor.voiceStyle.specialty) {
+            const specialty = GameData.hostSpecialties.find(s => s.id === survivor.voiceStyle.specialty);
+            if (specialty && specialty.programBonus === programId) {
+                moraleMod += 0.2;
+                trustMod += 0.15;
+            }
+        }
+
+        const fatigueFactor = fatiguePenalty * (1 - effectiveStress);
+        let mistakeChance = Math.min(0.8, survivor.mistakeRate / 100 + fatigueFactor * 0.6);
+
+        const expBonus = Math.min(0.2, survivor.hostExperience / 500);
+        mistakeChance = Math.max(0.01, mistakeChance - expBonus);
+
+        let fatigueAdded = 15 + Math.floor(fatiguePenalty * 10);
+        if (survivor.personality && survivor.personality.id === 'resilient') {
+            fatigueAdded = Math.floor(fatigueAdded * 0.8);
+        }
+
+        return { 
+            moraleMod: Math.max(0.3, moraleMod), 
+            trustMod: Math.max(0.3, trustMod), 
+            mistakeChance: Math.max(0, mistakeChance), 
+            fatigueAdded 
+        };
+    }
+
+    processHostMistake(survivor) {
+        const fatiguePenalty = Math.max(0, (survivor.fatigue - 30) / 70);
+        const effectiveStress = survivor.stressResistance / 100;
+        const mistakeChance = Math.min(0.8, survivor.mistakeRate / 100 + fatiguePenalty * (1 - effectiveStress) * 0.6);
+
+        if (Math.random() > mistakeChance) return null;
+
+        let pool;
+        if (fatiguePenalty > 0.7 && Math.random() < 0.4) {
+            pool = GameData.hostMistakeEvents.filter(e => e.type === 'breakdown');
+        } else if (fatiguePenalty > 0.4 && Math.random() < 0.3) {
+            pool = GameData.hostMistakeEvents.filter(e => e.type === 'emotional');
+        } else {
+            pool = GameData.hostMistakeEvents.filter(e => e.type === 'slip');
+        }
+
+        const event = pool[Math.floor(Math.random() * pool.length)];
+        return {
+            ...event,
+            text: event.text.replace('{name}', survivor.name)
+        };
+    }
+
+    generateAudienceComments() {
+        const comments = [];
+        const hostCommentTypes = {};
+        const slots = ['morning', 'afternoon', 'evening'];
+
+        slots.forEach(slot => {
+            const hostId = this.gameState.scheduleHosts[slot];
+            const programId = this.gameState.schedule[slot];
+            if (!hostId || !programId) return;
+
+            const host = this.gameState.survivors.find(s => s.id === hostId);
+            if (!host) return;
+
+            const fatiguePenalty = Math.max(0, (host.fatigue - 30) / 70);
+            const repLevel = this.getReputationLevel(host.reputation);
+
+            let comment;
+            let commentType;
+
+            if (fatiguePenalty > 0.7 && Math.random() < 0.5) {
+                const pool = GameData.audienceCommentPool.breakdown;
+                comment = pool[Math.floor(Math.random() * pool.length)];
+                commentType = 'breakdown';
+            } else if (fatiguePenalty > 0.4 && Math.random() < 0.4) {
+                const pool = GameData.audienceCommentPool.bad;
+                comment = pool[Math.floor(Math.random() * pool.length)];
+                commentType = 'bad';
+            } else if (fatiguePenalty > 0.3 && Math.random() < 0.25) {
+                const pool = GameData.audienceCommentPool.mistake;
+                comment = pool[Math.floor(Math.random() * pool.length)];
+                commentType = 'mistake';
+            } else if (host.reputation >= 40 && host.credibility >= 50) {
+                const pool = GameData.audienceCommentPool.good;
+                comment = pool[Math.floor(Math.random() * pool.length)];
+                commentType = 'good';
+            } else if (host.credibility >= 35) {
+                const pool = GameData.audienceCommentPool.neutral;
+                comment = pool[Math.floor(Math.random() * pool.length)];
+                commentType = 'neutral';
+            } else {
+                const pool = GameData.audienceCommentPool.neutral;
+                comment = pool[Math.floor(Math.random() * pool.length)];
+                commentType = 'neutral';
+            }
+
+            comments.push({
+                day: this.gameState.day,
+                slot: slot,
+                hostName: host.name,
+                hostId: host.id,
+                hostRep: repLevel.name,
+                comment: comment.replace('{name}', host.name),
+                type: commentType
+            });
+
+            if (!hostCommentTypes[host.id]) {
+                hostCommentTypes[host.id] = commentType;
+            } else {
+                const priority = ['breakdown', 'bad', 'mistake', 'neutral', 'good'];
+                if (priority.indexOf(commentType) < priority.indexOf(hostCommentTypes[host.id])) {
+                    hostCommentTypes[host.id] = commentType;
+                }
+            }
+        });
+
+        this.gameState.audienceComments = comments.concat(this.gameState.audienceComments).slice(0, 50);
+        return hostCommentTypes;
+    }
+
+    renderHostManagement() {
+        const container = document.getElementById('hostManagement');
+        if (!container) return;
+
+        this.renderHostQuickAssign();
+        this.renderHostRoster();
+        this.renderHostDetail();
+        this.renderAudienceComments();
+    }
+
+    renderHostQuickAssign() {
+        ['morning', 'afternoon', 'evening'].forEach(slot => {
+            const selectId = 'quickAssign' + slot.charAt(0).toUpperCase() + slot.slice(1);
+            const select = document.getElementById(selectId);
+            const preview = document.getElementById(slot + 'Preview');
+            if (!select || !preview) return;
+
+            const currentHostId = this.gameState.scheduleHosts[slot];
+            select.innerHTML = '<option value="">-- 不指定 --</option>';
+            this.gameState.survivors.forEach(s => {
+                const option = document.createElement('option');
+                option.value = s.id;
+                const fatigueWarning = s.fatigue >= 70 ? ' ⚠️疲劳' : s.fatigue >= 40 ? ' 😐疲倦' : '';
+                const repLevel = this.getReputationLevel(s.reputation);
+                option.textContent = `${s.name} 🎙️${s.voiceStyle.name} ${repLevel.name}${fatigueWarning}`;
+                if (s.id === currentHostId) option.selected = true;
+                select.appendChild(option);
+            });
+
+            if (currentHostId) {
+                const host = this.gameState.survivors.find(s => s.id === currentHostId);
+                if (host) {
+                    const influence = this.calculateHostInfluence(host);
+                    const moraleText = influence.moraleMod >= 1 ? `❤️+${Math.round((influence.moraleMod - 1) * 100)}%` : `❤️${Math.round((influence.moraleMod - 1) * 100)}%`;
+                    const trustText = influence.trustMod >= 1 ? `🤝+${Math.round((influence.trustMod - 1) * 100)}%` : `🤝${Math.round((influence.trustMod - 1) * 100)}%`;
+                    const riskText = influence.mistakeChance > 0.3 ? `⚠️失误${Math.round(influence.mistakeChance * 100)}%` : '';
+                    const fatigueText = `😴+${influence.fatigueAdded}`;
+                    preview.innerHTML = `<span class="preview-effect ${influence.moraleMod >= 1 ? 'positive' : 'negative'}">${moraleText}</span> <span class="preview-effect ${influence.trustMod >= 1 ? 'positive' : 'negative'}">${trustText}</span> <span class="preview-effect info">${fatigueText}</span>${riskText ? ` <span class="preview-effect negative">${riskText}</span>` : ''}`;
+                } else {
+                    preview.innerHTML = '';
+                }
+            } else {
+                preview.innerHTML = '<span style="color:#888;font-size:11px">未指定主播</span>';
+            }
+        });
+    }
+
+    renderHostRoster() {
+        const container = document.querySelector('.host-roster');
+        if (!container) return;
+
+        container.innerHTML = '';
+        this.gameState.survivors.forEach(s => {
+            const repLevel = this.getReputationLevel(s.reputation);
+            const effectiveMistake = Math.min(80, s.mistakeRate + Math.max(0, (s.fatigue - 30) / 70 * (1 - s.stressResistance / 100) * 60));
+            const isHosting = Object.values(this.gameState.scheduleHosts).includes(s.id);
+            const slotsHosting = Object.entries(this.gameState.scheduleHosts)
+                .filter(([_, id]) => id === s.id)
+                .map(([slot]) => {
+                    const names = { morning: '早间', afternoon: '午间', evening: '晚间' };
+                    return names[slot];
+                });
+
+            const isSelected = this.selectedHostId === s.id;
+
+            const card = document.createElement('div');
+            card.className = 'host-detail-card' + (s.fatigue >= 70 ? ' host-critical' : s.fatigue >= 40 ? ' host-tired' : '') + (isSelected ? ' host-selected' : '');
+            card.innerHTML = `
+                <div class="host-detail-header">
+                    <span class="host-detail-name">${s.name}</span>
+                    <span class="rep-badge ${repLevel.cls}">${repLevel.name}</span>
+                </div>
+                <div class="host-detail-voice">🎙️ ${s.voiceStyle.name} - ${s.voiceStyle.desc}</div>
+                <div class="host-personality">🧩 ${s.personality.name} - ${s.personality.desc}</div>
+                <div class="host-quick-stats">
+                    <span class="qs-item ${s.credibility >= 60 ? 'good' : s.credibility >= 35 ? 'warn' : 'bad'}" title="可信度">🤝${s.credibility}</span>
+                    <span class="qs-item ${s.stressResistance >= 60 ? 'good' : s.stressResistance >= 35 ? 'warn' : 'bad'}" title="抗压能力">💪${s.stressResistance}</span>
+                    <span class="qs-item ${s.fatigue >= 70 ? 'bad' : s.fatigue >= 40 ? 'warn' : 'good'}" title="疲劳">😴${s.fatigue}%</span>
+                    <span class="qs-item ${effectiveMistake <= 15 ? 'good' : effectiveMistake <= 35 ? 'warn' : 'bad'}" title="失误率">⚠️${Math.round(effectiveMistake)}%</span>
+                    <span class="qs-item" title="声誉">⭐${s.reputation}</span>
+                    <span class="qs-item info" title="粉丝数">❤️${s.fans}</span>
+                </div>
+                <div class="host-achievements-mini">
+                    ${s.achievements.slice(0, 5).map(achId => {
+                        const ach = GameData.hostAchievements.find(a => a.id === achId);
+                        return ach ? `<span class="mini-achievement" title="${ach.name}: ${ach.desc}">${ach.icon}</span>` : '';
+                    }).join('')}
+                    ${s.achievements.length > 5 ? `<span class="mini-achievement more">+${s.achievements.length - 5}</span>` : ''}
+                </div>
+                ${isHosting ? `<div class="hosting-indicator-inline">📢 主持: ${slotsHosting.join(', ')}</div>` : ''}
+                ${s.fatigue >= 70 ? '<div class="fatigue-warning">⚠️ 疲劳过高！极易口误或崩溃</div>' : s.fatigue >= 40 ? '<div class="fatigue-warning mild">😐 疲劳偏高，注意休息</div>' : ''}
+            `;
+            card.addEventListener('click', () => {
+                this.selectedHostId = this.selectedHostId === s.id ? null : s.id;
+                this.renderHostManagement();
+            });
+            container.appendChild(card);
+        });
+    }
+
+    renderHostDetail() {
+        const section = document.getElementById('hostDetailSection');
+        const content = document.getElementById('hostDetailContent');
+        if (!section || !content) return;
+
+        if (!this.selectedHostId) {
+            section.style.display = 'none';
+            return;
+        }
+
+        const s = this.gameState.survivors.find(sv => sv.id === this.selectedHostId);
+        if (!s) {
+            section.style.display = 'none';
+            return;
+        }
+
+        section.style.display = '';
+
+        const repLevel = this.getReputationLevel(s.reputation);
+        const influence = this.calculateHostInfluence(s);
+        const effectiveMistake = Math.min(80, s.mistakeRate + Math.max(0, (s.fatigue - 30) / 70 * (1 - s.stressResistance / 100) * 60));
+        const isHosting = Object.values(this.gameState.scheduleHosts).includes(s.id);
+
+        const hostComments = this.gameState.audienceComments.filter(c => c.hostName === s.name).slice(0, 8);
+        let commentsHtml = '';
+        if (hostComments.length === 0) {
+            commentsHtml = '<p class="no-comments">暂无关于该主播的评价。</p>';
+        } else {
+            hostComments.forEach(c => {
+                const slotNames = { morning: '🌅 早间', afternoon: '☀️ 午间', evening: '🌙 晚间' };
+                commentsHtml += `<div class="audience-comment ${c.type}">
+                    <div class="comment-header">
+                        <span class="comment-day">第${c.day}天 ${slotNames[c.slot] || ''}</span>
+                    </div>
+                    <div class="comment-text">${c.comment}</div>
+                </div>`;
+            });
+        }
+
+        const canRest = !isHosting && s.fatigue > 0 && !this.gameState.todayActions.hostRestDone;
+
+        content.innerHTML = `
+            <div class="detail-top">
+                <div class="detail-identity">
+                    <div class="detail-name">${s.name} <span class="rep-badge ${repLevel.cls}">${repLevel.name}</span></div>
+                    <div class="detail-voice-full">🎙️ ${s.voiceStyle.name} — ${s.voiceStyle.desc}</div>
+                    <div class="detail-voice-effect">声音加成: 🤝信任+${s.voiceStyle.trustBonus}% | ❤️民心+${s.voiceStyle.moraleBonus}%</div>
+                    <div class="detail-specialty">🎯 专精: ${GameData.hostSpecialties.find(sp => sp.id === s.voiceStyle.specialty)?.name || '无'} - ${GameData.hostSpecialties.find(sp => sp.id === s.voiceStyle.specialty)?.desc || ''}</div>
+                    <div class="detail-rep-desc">📈 当前等级: ${this.getReputationLevelInfo(s.reputation).effectDesc}</div>
+                </div>
+                ${canRest ? `<button class="btn btn-rest" data-survivor="${s.id}">😴 安排休息</button>` : ''}
+                ${isHosting ? '<span class="hosting-indicator">📢 正在主持</span>' : ''}
+            </div>
+            <div class="detail-bars">
+                <div class="detail-bar-row">
+                    <span class="db-label">🤝 可信度</span>
+                    <div class="db-bar"><div class="db-fill credibility" style="width:${s.credibility}%"></div></div>
+                    <span class="db-val">${s.credibility}</span>
+                </div>
+                <div class="detail-bar-row">
+                    <span class="db-label">💪 抗压能力</span>
+                    <div class="db-bar"><div class="db-fill stress" style="width:${s.stressResistance}%"></div></div>
+                    <span class="db-val">${s.stressResistance}</span>
+                </div>
+                <div class="detail-bar-row">
+                    <span class="db-label">😴 疲劳</span>
+                    <div class="db-bar"><div class="db-fill fatigue" style="width:${s.fatigue}%"></div></div>
+                    <span class="db-val ${s.fatigue >= 70 ? 'val-danger' : ''}">${s.fatigue}%</span>
+                </div>
+                <div class="detail-bar-row">
+                    <span class="db-label">⚠️ 失误率</span>
+                    <div class="db-bar"><div class="db-fill mistake" style="width:${Math.round(effectiveMistake)}%"></div></div>
+                    <span class="db-val ${effectiveMistake >= 40 ? 'val-danger' : ''}">${Math.round(effectiveMistake)}%</span>
+                </div>
+                <div class="detail-bar-row">
+                    <span class="db-label">⭐ 声誉</span>
+                    <div class="db-bar"><div class="db-fill reputation" style="width:${Math.min(100, s.reputation)}%"></div></div>
+                    <span class="db-val">${s.reputation}</span>
+                </div>
+            </div>
+            <div class="detail-influence">
+                <div class="influence-title">📊 主持效果预览</div>
+                <div class="influence-grid">
+                    <div class="inf-item ${influence.moraleMod >= 1 ? 'inf-positive' : 'inf-negative'}">
+                        <span>❤️ 民心效果</span>
+                        <span>${influence.moraleMod >= 1 ? '+' : ''}${Math.round((influence.moraleMod - 1) * 100)}%</span>
+                    </div>
+                    <div class="inf-item ${influence.trustMod >= 1 ? 'inf-positive' : 'inf-negative'}">
+                        <span>🤝 信任效果</span>
+                        <span>${influence.trustMod >= 1 ? '+' : ''}${Math.round((influence.trustMod - 1) * 100)}%</span>
+                    </div>
+                    <div class="inf-item ${influence.mistakeChance > 0.3 ? 'inf-negative' : 'inf-positive'}">
+                        <span>⚠️ 失误风险</span>
+                        <span>${Math.round(influence.mistakeChance * 100)}%</span>
+                    </div>
+                    <div class="inf-item inf-info">
+                        <span>😴 疲劳增量</span>
+                        <span>+${influence.fatigueAdded}</span>
+                    </div>
+                </div>
+                ${s.fatigue >= 70 ? '<div class="influence-warning">🔴 疲劳过高！可能发生口误甚至情绪崩溃，严重损害节目效果和声誉</div>' : s.fatigue >= 50 ? '<div class="influence-warning mild">🟡 疲劳较高，失误风险上升，建议安排休息</div>' : '<div class="influence-ok">🟢 状态良好，可以放心安排主持</div>'}
+            </div>
+            <div class="detail-trait-section">
+                <div class="trait-title">🧩 性格特质: <span class="trait-name">${s.personality.name}</span></div>
+                <div class="trait-desc">${s.personality.desc}</div>
+            </div>
+            <div class="detail-stats-grid">
+                <div class="stat-card">
+                    <div class="stat-card-value">${s.fans}</div>
+                    <div class="stat-card-label">❤️ 粉丝数</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-card-value">${s.perfectStreak}</div>
+                    <div class="stat-card-label">✨ 完美连胜</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-card-value">${s.totalGoodShows}</div>
+                    <div class="stat-card-label">✅ 成功节目</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-card-value">${s.bestReputation}</div>
+                    <div class="stat-card-label">🏆 最高声誉</div>
+                </div>
+            </div>
+            <div class="detail-meta">
+                <span>📋 主持经验: ${s.hostExperience}次</span>
+                <span>📅 累计天数: ${s.totalDaysHosted}天</span>
+                <span>🛡️ 基础失误率: ${s.mistakeRate}%</span>
+                <span>🚨 紧急播报: ${s.emergencyCount}次</span>
+            </div>
+            <div class="detail-achievements">
+                <div class="ach-section-title">🏅 已获成就 (${s.achievements.length}/${GameData.hostAchievements.length})</div>
+                <div class="achievement-list">
+                    ${GameData.hostAchievements.map(ach => {
+                        const unlocked = s.achievements.includes(ach.id);
+                        return `<div class="achievement-item ${unlocked ? 'unlocked' : 'locked'}" title="${ach.desc}">
+                            <span class="ach-icon">${unlocked ? ach.icon : '🔒'}</span>
+                            <span class="ach-name">${ach.name}</span>
+                        </div>`;
+                    }).join('')}
+                </div>
+            </div>
+            <div class="detail-host-comments">
+                <div class="dhc-title">💬 关于${s.name}的听众评价</div>
+                ${commentsHtml}
+            </div>
+        `;
+
+        const restBtn = content.querySelector('.btn-rest');
+        if (restBtn) {
+            restBtn.addEventListener('click', () => this.restHost(restBtn.dataset.survivor));
+        }
+    }
+
+    renderAudienceComments() {
+        const commentsContainer = document.querySelector('.audience-comments-list');
+        const filterSelect = document.getElementById('commentFilter');
+        if (!commentsContainer) return;
+
+        if (filterSelect) {
+            const currentVal = filterSelect.value;
+            filterSelect.innerHTML = '<option value="all">全部主播</option>';
+            const hostNames = [...new Set(this.gameState.audienceComments.map(c => c.hostName))];
+            hostNames.forEach(name => {
+                const opt = document.createElement('option');
+                opt.value = name;
+                opt.textContent = name;
+                if (name === currentVal) opt.selected = true;
+                filterSelect.appendChild(opt);
+            });
+            this.commentFilterHost = filterSelect.value;
+        }
+
+        let comments = [...this.gameState.audienceComments];
+
+        if (this.commentFilterHost && this.commentFilterHost !== 'all') {
+            comments = comments.filter(c => c.hostName === this.commentFilterHost);
+        }
+        if (this.commentFilterType && this.commentFilterType !== 'all') {
+            comments = comments.filter(c => c.type === this.commentFilterType);
+        }
+
+        commentsContainer.innerHTML = '';
+        if (comments.length === 0) {
+            commentsContainer.innerHTML = '<p class="no-comments">暂无听众评价，安排主播主持节目后将会出现评价。</p>';
+        } else {
+            comments.slice(0, 20).forEach(c => {
+                const div = document.createElement('div');
+                div.className = 'audience-comment ' + c.type;
+                const slotNames = { morning: '🌅 早间', afternoon: '☀️ 午间', evening: '🌙 晚间' };
+                div.innerHTML = `
+                    <div class="comment-header">
+                        <span class="comment-day">第${c.day}天 ${slotNames[c.slot] || ''}</span>
+                        <span class="comment-host">${c.hostName} <small>${c.hostRep}</small></span>
+                    </div>
+                    <div class="comment-text">${c.comment}</div>
+                `;
+                commentsContainer.appendChild(div);
+            });
+        }
+    }
+
+    restHost(survivorId) {
+        const survivor = this.gameState.survivors.find(s => s.id === survivorId);
+        if (!survivor) return;
+
+        const isHosting = Object.values(this.gameState.scheduleHosts).includes(survivor.id);
+        if (isHosting) {
+            this.showEvent('无法休息', `${survivor.name} 正在主持节目，无法安排休息！`, []);
+            return;
+        }
+
+        if (this.gameState.todayActions.hostRestDone) {
+            this.showEvent('无法休息', '今日已安排过主播休息，明日再来。', []);
+            return;
+        }
+
+        const fatigueReduced = Math.min(survivor.fatigue, 25 + Math.floor(Math.random() * 10));
+        survivor.fatigue = Math.max(0, survivor.fatigue - fatigueReduced);
+        this.gameState.todayActions.hostRestDone = true;
+
+        if (this.gameState.resources.medicine > 0 && survivor.fatigue > 30) {
+            this.gameState.resources.medicine -= 1;
+            survivor.fatigue = Math.max(0, survivor.fatigue - 15);
+            this.showEvent('休息完成', `${survivor.name} 进行了休息并使用了药品，疲劳降低了 ${fatigueReduced + 15} 点。`, [
+                { text: `😴 疲劳 -${fatigueReduced + 15}`, type: 'positive' },
+                { text: '💊 药品 -1', type: 'negative' }
+            ]);
+        } else {
+            this.showEvent('休息完成', `${survivor.name} 进行了休息，疲劳降低了 ${fatigueReduced} 点。`, [
+                { text: `😴 疲劳 -${fatigueReduced}`, type: 'positive' }
+            ]);
+        }
+
+        this.renderAll();
     }
 
     selectProgram(slot, programId) {
@@ -689,17 +1416,75 @@ class UndergroundRadioGame {
         };
 
         let totalPowerUsed = 0;
+        const hostMistakes = [];
+
         ['morning', 'afternoon', 'evening'].forEach(slot => {
             const programId = this.gameState.schedule[slot];
             if (programId) {
                 const program = GameData.programTypes.find(p => p.id === programId);
                 if (program) {
                     totalPowerUsed += program.power;
+
+                    const hostId = this.gameState.scheduleHosts[slot];
+                    const host = this.gameState.survivors.find(s => s.id === hostId);
+                    const influence = this.calculateHostInfluence(host, programId);
+
                     Object.entries(program.effects).forEach(([k, v]) => {
                         if (dayEffects[k] !== undefined) {
-                            dayEffects[k] += v;
+                            let modValue = v;
+                            if (k === 'morale') modValue = Math.round(v * influence.moraleMod);
+                            else if (k === 'trust') modValue = Math.round(v * influence.trustMod);
+                            dayEffects[k] += modValue;
                         }
                     });
+
+                    if (host) {
+                        host.fatigue = Math.min(100, host.fatigue + influence.fatigueAdded);
+                        host.hostExperience += 1;
+                        host.totalDaysHosted += 1;
+
+                        if (programId === 'emergency') {
+                            host.emergencyCount += 1;
+                        }
+
+                        const mistake = this.processHostMistake(host);
+                        if (mistake) {
+                            hostMistakes.push({ ...mistake, hostName: host.name, slot: slot });
+                            dayEffects.morale += mistake.moraleChange;
+                            dayEffects.rumor += mistake.rumorChange;
+                            this.gameState.districts.forEach(d => {
+                                d.trust = Math.max(0, d.trust + mistake.trustChange);
+                            });
+
+                            host.perfectStreak = 0;
+                            host.totalBadShows += 1;
+
+                            if (mistake.type === 'breakdown') {
+                                host.reputation = Math.max(0, host.reputation - 10);
+                                host.credibility = Math.max(10, host.credibility - 5);
+                            } else if (mistake.type === 'emotional') {
+                                host.reputation = Math.max(0, host.reputation - 5);
+                            } else {
+                                host.reputation = Math.max(0, host.reputation - 2);
+                            }
+                        } else {
+                            host.perfectStreak += 1;
+                            host.totalGoodShows += 1;
+                            host.credibility = Math.min(100, host.credibility + 1);
+
+                            const repGain = Math.max(1, Math.round(
+                                (host.credibility / 50) * 3 +
+                                (host.stressResistance / 80) * 2 +
+                                (host.perfectStreak > 5 ? 2 : 0) -
+                                Math.max(0, (host.fatigue - 50) / 20)
+                            ));
+                            host.reputation = Math.min(100, host.reputation + Math.max(1, repGain));
+                        }
+
+                        if (host.reputation > host.bestReputation) {
+                            host.bestReputation = host.reputation;
+                        }
+                    }
                 }
             }
         });
@@ -716,6 +1501,9 @@ class UndergroundRadioGame {
             }
             if (s.task) {
                 s.task = null;
+            }
+            if (!Object.values(this.gameState.scheduleHosts).includes(s.id)) {
+                s.reputation = Math.max(0, s.reputation - 1);
             }
         });
 
@@ -764,6 +1552,28 @@ class UndergroundRadioGame {
             }
         });
 
+        const hostCommentTypes = this.generateAudienceComments();
+
+        const allNewAchievements = [];
+        const fanGrowthSummary = [];
+        this.gameState.survivors.forEach(survivor => {
+            const isHosting = Object.values(this.gameState.scheduleHosts).includes(survivor.id);
+            if (isHosting) {
+                const hadMistake = hostMistakes.some(m => m.hostName === survivor.name);
+                const commentType = hostCommentTypes[survivor.id] || 'neutral';
+                const fanGrowth = this.calculateFanGrowth(survivor, hadMistake, commentType);
+                survivor.fans = Math.max(0, survivor.fans + fanGrowth);
+                if (fanGrowth !== 0) {
+                    fanGrowthSummary.push({ name: survivor.name, growth: fanGrowth });
+                }
+            }
+            
+            const newAchievements = this.checkAchievements(survivor);
+            if (newAchievements.length > 0) {
+                allNewAchievements.push({ survivor: survivor.name, achievements: newAchievements });
+            }
+        });
+
         let summary = '正常';
         if (this.gameState.status.morale <= 20) summary = '危急';
         else if (this.gameState.status.morale <= 40) summary = '堪忧';
@@ -772,20 +1582,25 @@ class UndergroundRadioGame {
         this.gameState.settlementHistory.push({
             day: this.gameState.day,
             effects: dayEffects,
-            summary: summary
+            summary: summary,
+            hostMistakes: hostMistakes,
+            newAchievements: allNewAchievements,
+            fanGrowth: fanGrowthSummary
         });
 
-        this.showSettlementModal(dayEffects, summary);
+        this.showSettlementModal(dayEffects, summary, hostMistakes, allNewAchievements, fanGrowthSummary);
 
         this.gameState.day++;
         this.gameState.schedule = { morning: null, afternoon: null, evening: null };
+        this.gameState.scheduleHosts = { morning: null, afternoon: null, evening: null };
         this.gameState.selectedBroadcast = null;
         this.gameState.currentQuestion = null;
         this.gameState.todayActions = {
             broadcastDone: false,
             qaDone: 0,
             repairDone: [],
-            rumorSuppressDone: []
+            rumorSuppressDone: [],
+            hostRestDone: false
         };
 
         this.generateDailyRumors();
@@ -816,7 +1631,7 @@ class UndergroundRadioGame {
         this.renderAll();
     }
 
-    showSettlementModal(effects, summary) {
+    showSettlementModal(effects, summary, hostMistakes, newAchievements, fanGrowth) {
         let effectsHtml = '';
         Object.entries(effects).forEach(([stat, value]) => {
             if (value !== 0) {
@@ -825,6 +1640,37 @@ class UndergroundRadioGame {
                 effectsHtml += `<span class="effect-tag ${className}">${this.getStatName(stat)} ${sign}${value}</span>`;
             }
         });
+
+        if (hostMistakes && hostMistakes.length > 0) {
+            effectsHtml += '<div class="mistake-section">';
+            hostMistakes.forEach(m => {
+                const cls = m.type === 'breakdown' ? 'negative' : m.type === 'emotional' ? 'negative' : 'negative';
+                effectsHtml += `<span class="effect-tag ${cls}">⚠️ ${m.text}</span>`;
+            });
+            effectsHtml += '</div>';
+        }
+
+        if (fanGrowth && fanGrowth.length > 0) {
+            effectsHtml += '<div class="fan-growth-section">';
+            effectsHtml += '<div class="section-title">🎵 粉丝变化</div>';
+            fanGrowth.forEach(fg => {
+                const cls = fg.growth > 0 ? 'positive' : 'negative';
+                const sign = fg.growth > 0 ? '+' : '';
+                effectsHtml += `<span class="effect-tag ${cls}">${fg.name} 粉丝 ${sign}${fg.growth}</span>`;
+            });
+            effectsHtml += '</div>';
+        }
+
+        if (newAchievements && newAchievements.length > 0) {
+            effectsHtml += '<div class="achievement-section">';
+            effectsHtml += '<div class="section-title">🏆 成就解锁！</div>';
+            newAchievements.forEach(item => {
+                item.achievements.forEach(ach => {
+                    effectsHtml += `<span class="effect-tag achievement">${ach.icon} ${item.survivor}: ${ach.name}</span>`;
+                });
+            });
+            effectsHtml += '</div>';
+        }
 
         document.getElementById('modalTitle').textContent = `第 ${this.gameState.day} 天结算 - ${summary}`;
         document.getElementById('modalText').textContent = '今日运营已结束，以下是今日总结：';

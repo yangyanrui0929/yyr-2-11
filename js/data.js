@@ -124,5 +124,114 @@ const GameData = {
     ],
 
     survivorNames: ['李明', '王芳', '张伟', '刘洋', '陈静', '杨帆', '赵磊', '周婷', '吴强', '郑雪'],
-    survivorSkills: ['维修', '医疗', '电力', '通讯', '搜索']
+    survivorSkills: ['维修', '医疗', '电力', '通讯', '搜索'],
+
+    voiceStyles: [
+        { id: 'deep', name: '沉稳低沉', desc: '声音厚实，给人安全感', trustBonus: 5, moraleBonus: 2, specialty: 'news' },
+        { id: 'bright', name: '清亮温暖', desc: '声线清亮，令人安心', trustBonus: 3, moraleBonus: 5, specialty: 'music' },
+        { id: 'husky', name: '沙哑沧桑', desc: '带着阅历感，有说服力', trustBonus: 4, moraleBonus: 1, specialty: 'story' },
+        { id: 'sweet', name: '甜美柔和', desc: '温柔亲切，抚慰人心', trustBonus: 2, moraleBonus: 6, specialty: 'story' },
+        { id: 'powerful', name: '激昂有力', desc: '铿锵有力，鼓舞士气', trustBonus: 1, moraleBonus: 7, specialty: 'emergency' },
+        { id: 'calm', name: '冷静理性', desc: '条理清晰，值得信赖', trustBonus: 6, moraleBonus: 1, specialty: 'education' },
+        { id: 'humorous', name: '幽默风趣', desc: '轻松诙谐，缓解紧张', trustBonus: 2, moraleBonus: 8, specialty: 'interview' }
+    ],
+
+    hostSpecialties: [
+        { id: 'news', name: '新闻播报', desc: '新闻类节目效果+20%', programBonus: 'news' },
+        { id: 'music', name: '音乐主持', desc: '音乐节目效果+20%', programBonus: 'music' },
+        { id: 'story', name: '故事讲述', desc: '故事类节目效果+20%', programBonus: 'story' },
+        { id: 'education', name: '知识科普', desc: '教育类节目效果+20%', programBonus: 'education' },
+        { id: 'interview', name: '访谈主持', desc: '访谈类节目效果+20%', programBonus: 'interview' },
+        { id: 'emergency', name: '紧急播报', desc: '紧急广播效果+25%', programBonus: 'emergency' }
+    ],
+
+    hostAchievements: [
+        { id: 'first_broadcast', name: '初次登台', desc: '完成第一次主持', icon: '🎤', condition: 'hostExperience >= 1', reward: { reputation: 5 } },
+        { id: 'week_warrior', name: '一周战士', desc: '累计主持7天', icon: '📅', condition: 'totalDaysHosted >= 7', reward: { reputation: 10 } },
+        { id: 'veteran', name: '资深主播', desc: '累计主持30天', icon: '🏆', condition: 'totalDaysHosted >= 30', reward: { reputation: 20, credibility: 5 } },
+        { id: 'reputation_master', name: '口碑之王', desc: '声誉达到80', icon: '⭐', condition: 'reputation >= 80', reward: { moraleBonus: 5 } },
+        { id: 'trustworthy', name: '值得信赖', desc: '可信度达到90', icon: '🤝', condition: 'credibility >= 90', reward: { trustBonus: 10 } },
+        { id: 'iron_will', name: '钢铁意志', desc: '抗压能力达到90', icon: '💪', condition: 'stressResistance >= 90', reward: { stressResistance: 5 } },
+        { id: 'flawless', name: '零失误', desc: '连续10天无口误', icon: '✨', condition: 'perfectStreak >= 10', reward: { reputation: 15 } },
+        { id: 'fan_favorite', name: '听众宠儿', desc: '粉丝数达到500', icon: '❤️', condition: 'fans >= 500', reward: { reputation: 25 } },
+        { id: 'legendary', name: '传奇主播', desc: '声誉达到100', icon: '👑', condition: 'reputation >= 100', reward: { reputation: 0 } },
+        { id: 'survivor_voice', name: '幸存者之声', desc: '成功主持紧急广播5次', icon: '🚨', condition: 'emergencyCount >= 5', reward: { credibility: 10 } }
+    ],
+
+    audienceCommentPool: {
+        good: [
+            '"{name}的声音太好听了，每天最期待的就是听广播！"',
+            '"有{name}在，我就觉得安心多了。"',
+            '"{name}今天的播报很专业，让我们了解了很多信息。"',
+            '"这个声音真的很适合广播，听起来特别舒服。"',
+            '"{name}说得太好了，给了我很大的信心。"',
+            '"感谢{name}的陪伴，在黑暗中带来了光亮。"',
+            '"听完{name}的节目，心里踏实了不少。"',
+            '"{name}是我最信任的主播！"'
+        ],
+        neutral: [
+            '"今天的节目还行吧，中规中矩。"',
+            '"播音效果一般，希望能更有感染力。"',
+            '"信息倒是挺全的，就是听着没什么感觉。"',
+            '"还可以吧，不算出彩也不算差。"',
+            '"希望能更有激情一点。"'
+        ],
+        bad: [
+            '"{name}今天怎么老是说错话？听着好尴尬。"',
+            '"这个播报让人更焦虑了...声音都在发抖。"',
+            '"换人吧，听着太难受了。"',
+            '"感觉{name}自己都快崩溃了，还怎么安慰我们？"',
+            '"口误也太多了，可信度大打折扣。"',
+            '"听着像是在应付差事，一点诚意都没有。"',
+            '"这种状态还是别播了吧，越听越心慌。"'
+        ],
+        mistake: [
+            '"刚才是不是说错了？我好像听到了口误。"',
+            '"播到一半卡壳了，气氛有点尴尬..."',
+            '"这段话前言不搭后语的，到底怎么回事？"',
+            '"主播似乎状态不太好，话都说不太清楚了。"'
+        ],
+        breakdown: [
+            '"天哪，{name}在广播里哭出来了！大家别慌！"',
+            '"主播情绪失控了...这还是第一次听到。"',
+            '"广播突然中断了，{name}好像崩溃了..."',
+            '"{name}的声音里充满了绝望，听得我心里也发凉。"'
+        ]
+    },
+
+    hostMistakeEvents: [
+        { text: '{name}播报时出现了口误，把"安全"说成了"危险"', type: 'slip', moraleChange: -3, trustChange: -2, rumorChange: 2 },
+        { text: '{name}读稿时漏了一段重要信息', type: 'slip', moraleChange: -2, trustChange: -3, rumorChange: 3 },
+        { text: '{name}说话结巴了好几次，听众有些困惑', type: 'slip', moraleChange: -2, trustChange: -1, rumorChange: 1 },
+        { text: '{name}在广播中情绪激动，声音颤抖', type: 'emotional', moraleChange: -5, trustChange: -2, rumorChange: 5 },
+        { text: '{name}突然在广播中沉默了很久', type: 'emotional', moraleChange: -4, trustChange: -3, rumorChange: 4 },
+        { text: '{name}在节目里崩溃大哭，无法继续播报', type: 'breakdown', moraleChange: -10, trustChange: -8, rumorChange: 10 },
+        { text: '{name}声音沙哑到几乎听不清，节目被迫中断', type: 'breakdown', moraleChange: -8, trustChange: -5, rumorChange: 8 }
+    ],
+
+    fanGrowthFactors: {
+        baseDailyGrowth: 5,
+        reputationMultiplier: 0.5,
+        moraleMultiplier: 0.3,
+        goodCommentBonus: 10,
+        badCommentPenalty: 5,
+        breakdownPenalty: 20
+    },
+
+    reputationLevelInfo: [
+        { level: 0, name: '默默无闻', minRep: 0, maxRep: 19, fanBase: 10, effectDesc: '刚开始主持，还没什么人认识' },
+        { level: 1, name: '初露头角', minRep: 20, maxRep: 39, fanBase: 50, effectDesc: '开始有一些固定听众了' },
+        { level: 2, name: '小有名气', minRep: 40, maxRep: 59, fanBase: 150, effectDesc: '在部分城区有了知名度' },
+        { level: 3, name: '有声望', minRep: 60, maxRep: 79, fanBase: 300, effectDesc: '听众信任度显著提升' },
+        { level: 4, name: '知名主播', minRep: 80, maxRep: 94, fanBase: 500, effectDesc: '全城知名，节目效果大幅提升' },
+        { level: 5, name: '传奇主播', minRep: 95, maxRep: 100, fanBase: 800, effectDesc: '声音就是希望，极大鼓舞民心' }
+    ],
+
+    hostPersonalityTraits: [
+        { id: 'optimistic', name: '乐观开朗', desc: '民心效果+10%，但抗压能力-5%' },
+        { id: 'serious', name: '严肃认真', desc: '可信度+10%，但民心效果-5%' },
+        { id: 'sensitive', name: '感性细腻', desc: '故事类节目+15%，但更容易情绪崩溃' },
+        { id: 'resilient', name: '坚韧不拔', desc: '疲劳恢复+20%，但失误率+5%' },
+        { id: 'charismatic', name: '魅力四射', desc: '粉丝增长+30%，但可信度-5%' }
+    ]
 };

@@ -88,6 +88,7 @@
                     <button class="tab-btn active" data-tab="schedule">📅 节目编排</button>
                     <button class="tab-btn" data-tab="broadcast">📢 播报消息</button>
                     <button class="tab-btn" data-tab="qa">❓ 听众问答</button>
+                    <button class="tab-btn" data-tab="host">🎙️ 主播管理</button>
                     <button class="tab-btn" data-tab="repair">🔧 设备维修</button>
                     <button class="tab-btn" data-tab="rumor">🚫 谣言压制</button>
                     <button class="tab-btn" data-tab="settlement">📊 结算记录</button>
@@ -101,6 +102,10 @@
                                 <span>🌅 早间时段 (06:00-12:00)</span>
                                 <span class="slot-program" id="slotMorning">未安排</span>
                             </div>
+                            <div class="slot-host-select">
+                                <label>🎙️ 指定主播：</label>
+                                <select id="morningHost" class="host-selector"></select>
+                            </div>
                             <div class="program-options" id="morningOptions"></div>
                         </div>
                         <div class="program-slot" data-slot="afternoon">
@@ -108,12 +113,20 @@
                                 <span>☀️ 午间时段 (12:00-18:00)</span>
                                 <span class="slot-program" id="slotAfternoon">未安排</span>
                             </div>
+                            <div class="slot-host-select">
+                                <label>🎙️ 指定主播：</label>
+                                <select id="afternoonHost" class="host-selector"></select>
+                            </div>
                             <div class="program-options" id="afternoonOptions"></div>
                         </div>
                         <div class="program-slot" data-slot="evening">
                             <div class="slot-header">
                                 <span>🌙 晚间时段 (18:00-24:00)</span>
                                 <span class="slot-program" id="slotEvening">未安排</span>
+                            </div>
+                            <div class="slot-host-select">
+                                <label>🎙️ 指定主播：</label>
+                                <select id="eveningHost" class="host-selector"></select>
                             </div>
                             <div class="program-options" id="eveningOptions"></div>
                         </div>
@@ -137,6 +150,57 @@
                         <div class="question-history" id="questionHistory">
                             <h4>已回答问题</h4>
                             <div id="historyList"></div>
+                        </div>
+                    </div>
+
+                    <div id="host" class="tab-pane">
+                        <h3>🎙️ 主播管理与声誉系统</h3>
+                        <div id="hostManagement" class="host-management">
+                            <div class="host-section host-assign-section">
+                                <h4>📋 今日主播排班</h4>
+                                <div class="host-quick-assign">
+                                    <div class="quick-assign-slot" data-slot="morning">
+                                        <span class="assign-slot-label">🌅 早间</span>
+                                        <select id="quickAssignMorning" class="host-quick-selector"></select>
+                                        <div class="assign-slot-preview" id="morningPreview"></div>
+                                    </div>
+                                    <div class="quick-assign-slot" data-slot="afternoon">
+                                        <span class="assign-slot-label">☀️ 午间</span>
+                                        <select id="quickAssignAfternoon" class="host-quick-selector"></select>
+                                        <div class="assign-slot-preview" id="afternoonPreview"></div>
+                                    </div>
+                                    <div class="quick-assign-slot" data-slot="evening">
+                                        <span class="assign-slot-label">🌙 晚间</span>
+                                        <select id="quickAssignEvening" class="host-quick-selector"></select>
+                                        <div class="assign-slot-preview" id="eveningPreview"></div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="host-section host-roster-section">
+                                <h4>👥 主播阵容 <small style="color:#888;font-weight:normal">点击查看详情</small></h4>
+                                <div class="host-roster"></div>
+                            </div>
+                            <div class="host-section host-detail-section" id="hostDetailSection" style="display:none">
+                                <h4>🎯 主播详情</h4>
+                                <div id="hostDetailContent"></div>
+                            </div>
+                            <div class="host-section host-eval-section">
+                                <h4>💬 听众评价</h4>
+                                <div class="eval-filter">
+                                    <select id="commentFilter" class="comment-filter-select">
+                                        <option value="all">全部主播</option>
+                                    </select>
+                                    <select id="commentTypeFilter" class="comment-filter-select">
+                                        <option value="all">全部类型</option>
+                                        <option value="good">好评</option>
+                                        <option value="neutral">中评</option>
+                                        <option value="bad">差评</option>
+                                        <option value="mistake">口误</option>
+                                        <option value="breakdown">崩溃</option>
+                                    </select>
+                                </div>
+                                <div class="audience-comments-list"></div>
+                            </div>
                         </div>
                     </div>
 
